@@ -8,11 +8,28 @@ for extracurricular activities at Mergington High School.
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, EmailStr, Field
 import os
 from pathlib import Path
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
+
+ALLOWED_ROLES = ("Student", "Club Admin", "Super Admin")
+
+
+class LoginRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    email: EmailStr
+    password: str = Field(..., min_length=6)
+    role: str
+
+
+class UserRecord(BaseModel):
+    name: str
+    email: str
+    role: str
+
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
@@ -77,10 +94,47 @@ activities = {
     }
 }
 
+users = {}
+
 
 @app.get("/")
 def root():
     return RedirectResponse(url="/static/index.html")
+
+
+@app.get("/auth/roles")
+def get_roles():
+    return {"roles": list(ALLOWED_ROLES)}
+
+
+@app.post("/auth/login")
+def login_user(payload: LoginRequest):
+    role = payload.role
+    if role not in ALLOWED_ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role: {role}. Allowed roles are: {', '.join(ALLOWED_ROLES)}")
+
+    user = users.get(payload.email)
+    if user is None:
+        user = {
+            "name": payload.name.strip(),
+            "email": str(payload.email),
+            "role": role,
+        }
+        users[payload.email] = user
+    else:
+        user["name"] = payload.name.strip()
+        user["role"] = role
+
+    return {
+        "name": user["name"],
+        "email": user["email"],
+        "role": user["role"],
+    }
+
+
+@app.get("/auth/users")
+def list_users():
+    return {"users": list(users.values())}
 
 
 @app.get("/activities")
